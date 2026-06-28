@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CareerCompass AI — Student Career Dashboard</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- React & ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <!-- Babel compiler for in-browser JSX compiling -->
+    <script src="https://unpkg.com/@babel/standalone@7.24.0/babel.min.js"></script>
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #030712;
+            /* slate-950 */
+        }
+
+        /* Custom scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: rgba(17, 24, 39, 0.5);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(99, 102, 241, 0.4);
+            border-radius: 9999px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(99, 102, 241, 0.7);
+        }
+    </style>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                            950: '#030712',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+
+<body class="text-slate-100 min-h-screen flex flex-col antialiased">
+    <div id="root" class="flex-grow flex flex-col"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const API_URL = "http://127.0.0.1:8000";
+
+        function App() {
+            // Main Dashboard States
+            const [profile, setProfile] = useState(null);
+            const [roadmap, setRoadmap] = useState([]);
+            const [applications, setApplications] = useState([]);
+            const [opportunities, setOpportunities] = useState([]);
+
+            // UI Helpers
+            const [loading, setLoading] = useState(true);
+            const [submittingProfile, setSubmittingProfile] = useState(false);
+            const [generatingRoadmap, setGeneratingRoadmap] = useState(false);
+            const [copied, setCopied] = useState(false);
+
+            // Resume Input States
+            const [resumeText, setResumeText] = useState("");
+            const [targetRole, setTargetRole] = useState("Full-Stack Developer");
+
+            // Mood & Coach States
+            const [mood, setMood] = useState(3);
+            const [coachingTip, setCoachingTip] = useState("Drag the slider to share your daily energy level and optimize your task structure!");
+            const [prioritizedTaskMap, setPrioritizedTaskMap] = useState({});
+            const [coverLetter, setCoverLetter] = useState("");
+            const [showCoverLetterModal, setShowCoverLetterModal] = useState(false);
+
+            // Application Tracker States
+            const [showAppModal, setShowAppModal] = useState(false);
+            const [newApp, setNewApp] = useState({
+                company: "",
+                role: "",
+                status: "Applied",
+                deadline: "",
+                link: ""
+            });
+
+            // Initial Data Fetch
+            const fetchData = async () => {
+                try {
+                    setLoading(true);
+
+                    // 1. Fetch Profile
+                    const profileRes = await fetch(`${API_URL}/api/profile`);
+                    if (profileRes.ok) {
+                        const profileData = await profileRes.json();
+                        setProfile(profileData);
+
+                        // 2. Fetch Roadmap if Profile exists
+                        const roadmapRes = await fetch(`${API_URL}/api/roadmap`);
+                        if (roadmapRes.ok) {
+                            const roadmapData = await roadmapRes.json();
+                            setRoadmap(roadmapData);
+                        }
+
+                        // 3. Fetch Applications if Profile exists
+                        const appsRes = await fetch(`${API_URL}/api/applications`);
+                        if (appsRes.ok) {
+                            const appsData = await appsRes.json();
+                            setApplications(appsData);
+                        }
+                    } else {
+                        // Reset profile
+                        setProfile(null);
+                    }
+
+                    // 4. Fetch Opportunities (available globally)
+                    const oppsRes = await fetch(`${API_URL}/api/opportunities`);
+                    if (oppsRes.ok) {
+                        const oppsData = await oppsRes.json();
+                        setOpportunities(oppsData);
+                    }
+                } catch (error) {
+                    console.error("API error during initial fetch:", error);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            useEffect(() => {
+                fetchData();
+            }, []);
+
+            // Call Coach & Prioritizer Endpoint when Mood Slider or Profile changes
+            const prioritizeTasks = async (currentMood, studentId) => {
+                if (!studentId) return;
+                try {
+                    const res = await fetch(`${API_URL}/api/tasks/prioritize`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            student_id: studentId,
+                            mood_score: parseInt(currentMood)
+                        })
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        setCoachingTip(data.coaching_tip);
+                        setCoverLetter(data.cover_letter_template);
+
+                        // Map task ID to its priority index & mood label
+                        const mapping = {};
+                        data.prioritized_tasks.forEach(item => {
+                            mapping[item.id] = {
+                                order: item.priority_order,
+                                category: item.mood_category
+                            };
+                        });
+                        setPrioritizedTaskMap(mapping);
+                    }
+                } catch (error) {
+                    console.error("API error during task prioritization:", error);
+                }
+            };
+
+            useEffect(() => {
+                if (profile) {
+                    prioritizeTasks(mood, profile.id || 1);
+                }
+            }, [mood, profile]);
+
+            // Submit Resume & Analyze Skills
+            const handleResumeSubmit = async (e) => {
+                e.preventDefault();
+                if (!resumeText.trim()) return;
+
+                try {
+                    setSubmittingProfile(true);
+                    // 1. Create Profile
+                    const profileRes = await fetch(`${API_URL}/api/profile`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            resume_text: resumeText,
+                            target_role: targetRole
+                        })
+                    });
+
+                    if (profileRes.ok) {
+                        const profileData = await profileRes.json();
+                        setProfile(profileData);
+
+                        // 2. Auto-generate Roadmap
+                        setGeneratingRoadmap(true);
+                        const roadmapRes = await fetch(`${API_URL}/api/roadmap`, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" }
+                        });
+
+                        if (roadmapRes.ok) {
+                            const roadmapData = await roadmapRes.json();
+                            setRoadmap(roadmapData);
+                        }
+                        setGeneratingRoadmap(false);
+
+                        // Reload lists
+                        fetchData();
+                    }
+                } catch (error) {
+                    console.error("API error during resume parsing:", error);
+                } finally {
+                    setSubmittingProfile(false);
+                }
+            };
+
+            // Toggle Task Completion
+            const handleToggleTask = async (taskId, currentStatus) => {
+                try {
+                    const res = await fetch(`${API_URL}/api/roadmap/tasks/${taskId}`, {
+                        method: "PUT",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            is_completed: !currentStatus
+                        })
+                    });
+                    if (res.ok) {
+                        setRoadmap(prev =>
+                            prev.map(task =>
+                                task.id === taskId ? { ...task, is_completed: !currentStatus } : task
+                            )
+                        );
+                    }
+                } catch (error) {
+                    console.error("API error toggling task status:", error);
+                }
+            };
+
+            // Add Application manually
+            const handleAddApplication = async (e) => {
+                e.preventDefault();
+                if (!newApp.company || !newApp.role) return;
+
+                try {
+                    const res = await fetch(`${API_URL}/api/applications`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(newApp)
+                    });
+                    if (res.ok) {
+                        setShowAppModal(false);
+                        setNewApp({
+                            company: "",
+                            role: "",
+                            status: "Applied",
+                            deadline: "",
+                            link: ""
+                        });
+
+                        // Refresh apps list
+                        const appsRes = await fetch(`${API_URL}/api/applications`);
+                        if (appsRes.ok) {
+                            const appsData = await appsRes.json();
+                            setApplications(appsData);
+                        }
+                    }
+                } catch (error) {
+                    console.error("API error adding application:", error);
+                }
+            };
+
+            // Add Opportunity to Tracker automatically
+            const pinOpportunity = async (opp) => {
+                try {
+                    const res = await fetch(`${API_URL}/api/applications`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            company: opp.company,
+                            role: opp.role,
+                            status: "Applied",
+                            deadline: opp.deadline,
+                            link: opp.link
+                        })
+                    });
+                    if (res.ok) {
+                        // Refresh applications
+                        const appsRes = await fetch(`${API_URL}/api/applications`);
+                        if (appsRes.ok) {
+                            const appsData = await appsRes.json();
+                            setApplications(appsData);
+                        }
+                    }
+                } catch (error) {
+                    console.error("API error pinning opportunity:", error);
+                }
+            };
+
+            // Custom Cover Letter Request for specific Application
+            const handleGenerateAppCoverLetter = async (appId) => {
+                if (!profile) return;
+                try {
+                    const res = await fetch(`${API_URL}/api/tasks/prioritize`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            student_id: profile.id || 1,
+                            mood_score: parseInt(mood),
+                            application_id: appId
+                        })
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        setCoverLetter(data.cover_letter_template);
+                        setShowCoverLetterModal(true);
+
+                        // Refresh applications list
+                        const appsRes = await fetch(`${API_URL}/api/applications`);
+                        if (appsRes.ok) {
+                            const appsData = await appsRes.json();
+                            setApplications(appsData);
+                        }
+                    }
+                } catch (error) {
+                    console.error("API error generating application cover letter:", error);
+                }
+            };
+
+            // Reset profile to upload another resume
+            const handleResetProfile = () => {
+                setProfile(null);
+                setRoadmap([]);
+                setResumeText("");
+            };
+
+            // Copy cover letter to clipboard
+            const copyToClipboard = () => {
+                navigator.clipboard.writeText(coverLetter);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+            };
+
+            // Returns flat list of tasks sorted by mood-priority order from the API
+            const getMoodSortedTasks = () => {
+                return [...roadmap].sort((a, b) => {
+                    const pA = prioritizedTaskMap[a.id]?.order || a.id;
+                    const pB = prioritizedTaskMap[b.id]?.order || b.id;
+                    return pA - pB;
+                });
+            };
+
+            // Group tasks by week (used only for balanced mood=3)
+            const getWeeklyTasksMap = () => {
+                const map = { 1: [], 2: [], 3: [], 4: [] };
+                getMoodSortedTasks().forEach(task => {
+                    if (map[task.week]) map[task.week].push(task);
+                });
+                return map;
+            };
+
+            // Mood config helpers
+            const getMoodViewLabel = () => {
+                if (mood <= 2) return { label: "Quick Wins First", desc: "Low energy? We've surfaced your easiest tasks to build momentum.", color: "emerald" };
+                if (mood >= 4) return { label: "Deep Focus First", desc: "High energy! Tackle your most complex tasks while you're in the zone.", color: "red" };
+                return { label: "Week-by-Week View", desc: "Balanced energy — showing your roadmap in the standard weekly curriculum order.", color: "indigo" };
+            };
+
+            const moodConfig = getMoodViewLabel();
+
+            const moodEmojis = {
+                1: { label: "Stressed / Low Energy", icon: "😫" },
+                2: { label: "Fatigued / Sluggish", icon: "😕" },
+                3: { label: "Balanced / Steady", icon: "🙂" },
+                4: { label: "Motivated / Focused", icon: "😊" },
+                5: { label: "High Energy / Productive", icon: "🚀" }
+            };
+
+            return (
+                <div class="flex-grow flex flex-col bg-slate-950">
+                    {/* Header */}
+                    <header class="backdrop-blur-md bg-slate-900/80 border-b border-slate-800 sticky top-0 z-40 transition-all duration-300">
+                        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+                            <div class="flex items-center space-x-3">
+                                <div class="bg-indigo-600/20 border border-indigo-500/30 p-2.5 rounded-xl shadow-lg shadow-indigo-500/10">
+                                    <i class="fa-solid fa-compass text-xl text-indigo-400 animate-spin-slow"></i>
+                                </div>
+                                <div>
+                                    <h1 class="text-lg font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400">
+                                        CareerCompass AI
+                                    </h1>
+                                    <p class="text-xs text-slate-400">Your Tri-Agent Productivity Suite</p>
+                                </div>
+                            </div>
+                            {profile && (
+                                <div class="flex items-center space-x-4">
+                                    <div class="hidden sm:block text-right">
+                                        <p class="text-sm font-semibold text-slate-200">{profile.name}</p>
+                                        <p class="text-xs text-indigo-400">{profile.target_role}</p>
+                                    </div>
+                                    <button
+                                        onClick={handleResetProfile}
+                                        class="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 rounded-lg border border-slate-700 transition duration-200"
+                                    >
+                                        <i class="fa-solid fa-arrows-rotate mr-2"></i>New Profile
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    </header>
+
+                    {/* Main Content Area */}
+                    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-grow flex flex-col justify-start">
+                        {loading ? (
+                            <div class="flex-grow flex flex-col items-center justify-center py-24 space-y-4">
+                                <div class="w-12 h-12 border-4 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin"></div>
+                                <p class="text-slate-400 font-medium text-sm">Syncing with CareerCompass backend...</p>
+                            </div>
+                        ) : !profile ? (
+                            /* Resume Input Form (Initial View) */
+                            <div class="max-w-3xl mx-auto w-full py-6">
+                                <div class="bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+                                    {/* Neon background decorations */}
+                                    <div class="absolute -top-24 -left-24 w-48 h-48 bg-indigo-500/10 rounded-full blur-3xl"></div>
+                                    <div class="absolute -bottom-24 -right-24 w-48 h-48 bg-purple-500/10 rounded-full blur-3xl"></div>
+
+                                    <div class="text-center space-y-3 mb-8 relative z-10">
+                                        <div class="inline-flex p-3 bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 rounded-2xl mb-2">
+                                            <i class="fa-solid fa-file-invoice text-3xl"></i>
+                                        </div>
+                                        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-100">
+                                            Optimize Your Career Strategy
+                                        </h2>
+                                        <p class="text-sm text-slate-400 max-w-lg mx-auto">
+                                            Paste your raw resume text and declare your dream target role. Our Tri-Agent system will immediately analyze your skills, map gaps, and build your roadmap.
+                                        </p>
+                                    </div>
+
+                                    <form onSubmit={handleResumeSubmit} class="space-y-6 relative z-10">
+                                        <div class="space-y-2">
+                                            <label class="block text-xs font-bold uppercase tracking-wider text-indigo-400">Target Career Path</label>
+                                            <div class="relative">
+                                                <select
+                                                    value={targetRole}
+                                                    onChange={(e) => setTargetRole(e.target.value)}
+                                                    class="w-full bg-slate-900 border border-slate-700 hover:border-slate-600 text-slate-100 rounded-xl px-4 py-3 appearance-none focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-semibold transition"
+                                                >
+                                                    <option value="Full-Stack Developer">Full-Stack Software Developer</option>
+                                                    <option value="Data Scientist">Data Scientist</option>
+                                                    <option value="Product Manager">Product Manager</option>
+                                                </select>
+                                                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-slate-400">
+                                                    <i class="fa-solid fa-chevron-down text-xs"></i>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="space-y-2">
+                                            <label class="block text-xs font-bold uppercase tracking-wider text-indigo-400">Paste Resume Text</label>
+                                            <textarea
+                                                rows="8"
+                                                value={resumeText}
+                                                onChange={(e) => setResumeText(e.target.value)}
+                                                placeholder="Paste your skills, experience, and education details here..."
+                                                required
+                                                class="w-full bg-slate-900 border border-slate-700 focus:border-indigo-500 text-slate-100 rounded-xl p-4 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 placeholder-slate-500 transition resize-y font-mono"
+                                            ></textarea>
+                                        </div>
+
+                                        <button
+                                            type="submit"
+                                            disabled={submittingProfile || !resumeText.trim()}
+                                            class="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-xl py-3 px-6 text-sm font-bold shadow-lg shadow-indigo-500/20 active:translate-y-0.5 hover:shadow-indigo-500/30 transition disabled:opacity-50 disabled:pointer-events-none flex items-center justify-center space-x-2"
+                                        >
+                                            {submittingProfile ? (
+                                                <>
+                                                    <div class="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                                                    <span>Analyzing Resume & Building Curriculum...</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <i class="fa-solid fa-wand-magic-sparkles"></i>
+                                                    <span>Initialize Dashboard</span>
+                                                </>
+                                            )}
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
+                        ) : (
+                            /* Core Dashboard View */
+                            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
+
+                                {/* Col 1: Profiler Summary & Skill Gaps */}
+                                <div class="lg:col-span-1 space-y-6">
+                                    {/* Student Info Card */}
+                                    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl relative overflow-hidden">
+                                        <div class="absolute -right-16 -top-16 w-32 h-32 bg-indigo-500/10 rounded-full blur-2xl"></div>
+                                        <div class="flex items-center space-x-4 mb-4">
+                                            <div class="w-12 h-12 bg-indigo-600/20 border border-indigo-500/30 rounded-xl flex items-center justify-center text-indigo-400 font-bold text-lg">
+                                                {profile.name.split(' ').map(n => n[0]).join('')}
+                                            </div>
+                                            <div>
+                                                <h3 class="font-bold text-slate-200 text-lg leading-snug">{profile.name}</h3>
+                                                <p class="text-xs text-slate-400">{profile.email}</p>
+                                            </div>
+                                        </div>
+
+                                        <div class="border-t border-slate-800 pt-4 space-y-3">
+                                            <div>
+                                                <span class="text-xs text-indigo-400 font-semibold uppercase tracking-wider">Target Objective</span>
+                                                <p class="text-sm font-bold text-slate-200 mt-0.5">{profile.target_role}</p>
+                                            </div>
+                                            <div>
+                                                <span class="text-xs text-indigo-400 font-semibold uppercase tracking-wider block mb-1">Current Competency</span>
+                                                <div class="flex flex-wrap gap-1.5">
+                                                    {profile.current_skills.map((skill, i) => (
+                                                        <span key={i} class="px-2 py-0.5 bg-slate-800 text-slate-300 text-xs font-semibold rounded-md border border-slate-700">
+                                                            {skill}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Skill Gap Analysis widget */}
+                                    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+                                        <div class="flex items-center space-x-2.5 mb-4">
+                                            <i class="fa-solid fa-triangle-exclamation text-yellow-500 text-lg"></i>
+                                            <h3 class="font-bold text-slate-200">Skill Gap Analysis</h3>
+                                        </div>
+
+                                        <div class="space-y-4">
+                                            {profile.skills_gap && profile.skills_gap.length > 0 ? (
+                                                profile.skills_gap.map((gap, i) => (
+                                                    <div key={i} class="p-3.5 bg-slate-950 border border-slate-800 rounded-xl hover:border-slate-700 transition">
+                                                        <div class="flex items-center justify-between mb-1">
+                                                            <span class="text-sm font-bold text-slate-200">{gap.skill}</span>
+                                                            <span class="px-1.5 py-0.5 bg-yellow-500/10 text-yellow-400 border border-yellow-500/20 text-[10px] uppercase font-bold tracking-wider rounded">
+                                                                Gap
+                                                            </span>
+                                                        </div>
+                                                        <p class="text-xs text-slate-400 leading-relaxed">
+                                                            {gap.gap_description}
+                                                        </p>
+                                                    </div>
+                                                ))
+                                            ) : (
+                                                <div class="text-center py-6">
+                                                    <p class="text-xs text-slate-500">No skill gaps identified. You're fully ready!</p>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {/* Coach Widget (Mood Slider) */}
+                                    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl relative overflow-hidden">
+                                        <div class="absolute -right-16 -bottom-16 w-32 h-32 bg-purple-500/10 rounded-full blur-2xl"></div>
+                                        <div class="flex items-center space-x-2.5 mb-4">
+                                            <i class="fa-solid fa-heart-pulse text-purple-400 text-lg"></i>
+                                            <h3 class="font-bold text-slate-200">Daily Mood & Coach</h3>
+                                        </div>
+
+                                        <div class="space-y-5">
+                                            {/* Mood Emojis / Label */}
+                                            <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 text-center">
+                                                <div class="text-4xl mb-2">{moodEmojis[mood].icon}</div>
+                                                <div class="text-sm font-bold text-slate-200">{moodEmojis[mood].label}</div>
+                                                <div class="text-[10px] text-purple-400 uppercase tracking-wider font-bold mt-0.5">Energy level: {mood}/5</div>
+                                            </div>
+
+                                            {/* Slider Input */}
+                                            <div class="space-y-1.5">
+                                                <div class="flex justify-between text-xs text-slate-500 font-semibold px-1">
+                                                    <span>Stressed</span>
+                                                    <span>Steady</span>
+                                                    <span>Focused</span>
+                                                </div>
+                                                <input
+                                                    type="range"
+                                                    min="1"
+                                                    max="5"
+                                                    value={mood}
+                                                    onChange={(e) => setMood(parseInt(e.target.value))}
+                                                    class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-indigo-500 focus:outline-none"
+                                                />
+                                            </div>
+
+                                            {/* Coaching Tip Card */}
+                                            <div class="p-4 bg-indigo-950/20 border border-indigo-500/20 rounded-xl relative">
+                                                <span class="absolute -top-2.5 left-3.5 px-1.5 py-0.5 bg-indigo-500 text-white text-[9px] uppercase font-extrabold tracking-wider rounded">
+                                                    Coach Advice
+                                                </span>
+                                                <p class="text-xs text-slate-300 leading-relaxed pt-1.5">
+                                                    {coachingTip}
+                                                </p>
+                                            </div>
+
+                                            {/* Cover Letter Button */}
+                                            <button
+                                                onClick={() => setShowCoverLetterModal(true)}
+                                                class="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 py-2.5 px-4 rounded-xl text-xs font-semibold transition flex items-center justify-center space-x-2"
+                                            >
+                                                <i class="fa-solid fa-file-signature text-purple-400"></i>
+                                                <span>View Cover Letter Template</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Col 2 & 3: 4-Week Learning Roadmap & Applications Board */}
+                                <div class="lg:col-span-2 space-y-8">
+                                    {/* 4-Week Learning Roadmap */}
+                                    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+                                        <div class="flex items-center justify-between mb-4">
+                                            <div class="flex items-center space-x-2.5">
+                                                <i class="fa-solid fa-route text-indigo-400 text-lg"></i>
+                                                <h3 class="font-bold text-slate-200">4-Week Guided Roadmap</h3>
+                                            </div>
+                                            <div class={`text-xs font-semibold px-2.5 py-1 rounded-lg border ${
+                                                mood <= 2 ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                                                : mood >= 4 ? 'text-red-400 bg-red-500/10 border-red-500/20'
+                                                : 'text-indigo-400 bg-indigo-600/10 border-indigo-500/20'
+                                            }`}>
+                                                {moodConfig.label}
+                                            </div>
+                                        </div>
+
+                                        {/* Mood context banner */}
+                                        <div class={`mb-5 px-4 py-2.5 rounded-xl text-xs font-medium flex items-center space-x-2 border ${
+                                            mood <= 2 ? 'bg-emerald-500/5 border-emerald-500/20 text-emerald-300'
+                                            : mood >= 4 ? 'bg-red-500/5 border-red-500/20 text-red-300'
+                                            : 'bg-indigo-500/5 border-indigo-500/20 text-indigo-300'
+                                        }`}>
+                                            <i class={`fa-solid ${
+                                                mood <= 2 ? 'fa-bolt' : mood >= 4 ? 'fa-brain' : 'fa-layer-group'
+                                            } opacity-70`}></i>
+                                            <span>{moodConfig.desc}</span>
+                                        </div>
+
+                                        {roadmap.length === 0 ? (
+                                            <div class="text-center py-12">
+                                                <p class="text-slate-500 text-sm">Generating your customized curriculum...</p>
+                                            </div>
+                                        ) : mood === 3 ? (
+                                            /* === BALANCED MOOD: Traditional Week-grouped Layout === */
+                                            <div class="space-y-6">
+                                                {Object.entries(getWeeklyTasksMap()).filter(([, tasks]) => tasks.length > 0).map(([weekNum, tasks]) => (
+                                                    <div key={weekNum} class="relative pl-6 border-l border-slate-800 space-y-4">
+                                                        <div class="absolute -left-3 top-0 w-6 h-6 bg-slate-950 border border-indigo-500 text-indigo-400 text-[10px] font-bold rounded-full flex items-center justify-center shadow-lg shadow-indigo-500/10">
+                                                            W{weekNum}
+                                                        </div>
+                                                        <h4 class="text-sm font-bold text-indigo-400 uppercase tracking-wider">Week {weekNum} Curriculum</h4>
+                                                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                            {tasks.map((task) => {
+                                                                const priorityInfo = prioritizedTaskMap[task.id];
+                                                                return (
+                                                                    <div key={task.id} class={`p-4 rounded-xl border flex flex-col justify-between transition-all duration-300 ${
+                                                                        task.is_completed ? 'bg-slate-950/40 border-slate-900 opacity-60' : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                                                                    }`}>
+                                                                        <div class="space-y-2">
+                                                                            <div class="flex items-start justify-between space-x-2">
+                                                                                <div class="flex items-center space-x-3">
+                                                                                    <input type="checkbox" checked={task.is_completed} onChange={() => handleToggleTask(task.id, task.is_completed)} class="w-4.5 h-4.5 bg-slate-900 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
+                                                                                    <span class={`text-sm font-bold ${task.is_completed ? 'line-through text-slate-500' : 'text-slate-200'}`}>{task.task_title}</span>
+                                                                                </div>
+                                                                                {priorityInfo && !task.is_completed && (
+                                                                                    <span class={`px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider border ${
+                                                                                        priorityInfo.category === 'Deep Focus Task' ? 'bg-red-500/10 text-red-400 border-red-500/20'
+                                                                                        : priorityInfo.category === 'Quick Win' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                                                                                        : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
+                                                                                    }`}>{priorityInfo.category}</span>
+                                                                                )}
+                                                                            </div>
+                                                                            <p class="text-xs text-slate-400 leading-relaxed pl-7">{task.task_description}</p>
+                                                                        </div>
+                                                                        {task.course_recommendation && task.course_recommendation.title && (
+                                                                            <div class="mt-4 pt-3 border-t border-slate-900/60 pl-7">
+                                                                                <a href={task.course_recommendation.url} target="_blank" rel="noopener noreferrer" class="inline-flex items-center space-x-2 p-2 bg-slate-900 border border-slate-800 hover:border-indigo-500/30 rounded-lg text-slate-300 hover:text-indigo-400 transition w-full group">
+                                                                                    <div class="bg-indigo-600/10 p-1.5 rounded text-[10px] text-indigo-400"><i class="fa-solid fa-graduation-cap"></i></div>
+                                                                                    <div class="text-left overflow-hidden">
+                                                                                        <p class="text-[10px] text-slate-500 font-semibold uppercase tracking-wider leading-none">Recommended Course ({task.course_recommendation.platform})</p>
+                                                                                        <p class="text-[11px] font-bold truncate pr-2 group-hover:underline">{task.course_recommendation.title}</p>
+                                                                                    </div>
+                                                                                    <i class="fa-solid fa-arrow-up-right-from-square text-[9px] ml-auto text-slate-500 group-hover:text-indigo-400 transition"></i>
+                                                                                </a>
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            /* === MOOD-PRIORITIZED: Flat ordered list with rank numbers === */
+                                            <div class="space-y-3">
+                                                {getMoodSortedTasks().map((task, index) => {
+                                                    const priorityInfo = prioritizedTaskMap[task.id];
+                                                    const rankNum = index + 1;
+                                                    const isCompleted = task.is_completed;
+                                                    return (
+                                                        <div key={task.id} class={`p-4 rounded-xl border flex gap-4 items-start transition-all duration-300 ${
+                                                            isCompleted ? 'bg-slate-950/40 border-slate-900 opacity-55'
+                                                            : mood <= 2 ? 'bg-emerald-950/10 border-emerald-900/30 hover:border-emerald-700/50'
+                                                            : 'bg-red-950/10 border-red-900/30 hover:border-red-700/50'
+                                                        }`}>
+                                                            {/* Priority rank number */}
+                                                            <div class={`shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-xs font-extrabold shadow-md ${
+                                                                isCompleted ? 'bg-slate-800 text-slate-500'
+                                                                : mood <= 2 ? 'bg-emerald-600/20 border border-emerald-500/30 text-emerald-300'
+                                                                : 'bg-red-600/20 border border-red-500/30 text-red-300'
+                                                            }`}>
+                                                                {isCompleted ? <i class="fa-solid fa-check text-[10px]"></i> : `#${rankNum}`}
+                                                            </div>
+
+                                                            <div class="flex-grow min-w-0">
+                                                                <div class="flex items-start justify-between space-x-2 mb-1">
+                                                                    <div class="flex items-center space-x-2.5">
+                                                                        <input type="checkbox" checked={isCompleted} onChange={() => handleToggleTask(task.id, isCompleted)} class="w-4 h-4 bg-slate-900 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0" />
+                                                                        <span class={`text-sm font-bold leading-snug ${isCompleted ? 'line-through text-slate-500' : 'text-slate-200'}`}>{task.task_title}</span>
+                                                                    </div>
+                                                                    <div class="flex items-center gap-1.5 shrink-0">
+                                                                        {/* Week badge */}
+                                                                        <span class="px-1.5 py-0.5 bg-indigo-600/15 text-indigo-400 border border-indigo-500/20 text-[9px] font-bold uppercase tracking-wider rounded">Wk {task.week}</span>
+                                                                        {/* Mood category badge */}
+                                                                        {priorityInfo && !isCompleted && (
+                                                                            <span class={`px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider border ${
+                                                                                priorityInfo.category === 'Deep Focus Task' ? 'bg-red-500/10 text-red-400 border-red-500/20'
+                                                                                : priorityInfo.category === 'Quick Win' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                                                                                : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
+                                                                            }`}>{priorityInfo.category}</span>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                                <p class="text-xs text-slate-400 leading-relaxed pl-6">{task.task_description}</p>
+                                                                {task.course_recommendation && task.course_recommendation.title && (
+                                                                    <div class="mt-3 pl-6">
+                                                                        <a href={task.course_recommendation.url} target="_blank" rel="noopener noreferrer" class="inline-flex items-center space-x-2 p-2 bg-slate-900 border border-slate-800 hover:border-indigo-500/30 rounded-lg text-slate-300 hover:text-indigo-400 transition w-full group">
+                                                                            <div class="bg-indigo-600/10 p-1.5 rounded text-[10px] text-indigo-400"><i class="fa-solid fa-graduation-cap"></i></div>
+                                                                            <div class="text-left overflow-hidden">
+                                                                                <p class="text-[10px] text-slate-500 font-semibold uppercase tracking-wider leading-none">Recommended ({task.course_recommendation.platform})</p>
+                                                                                <p class="text-[11px] font-bold truncate pr-2 group-hover:underline">{task.course_recommendation.title}</p>
+                                                                            </div>
+                                                                            <i class="fa-solid fa-arrow-up-right-from-square text-[9px] ml-auto text-slate-500 group-hover:text-indigo-400 transition"></i>
+                                                                        </a>
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Application Tracker & Opportunity Board Section */}
+                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+
+                                        {/* App Tracker */}
+                                        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
+                                            <div class="flex items-center justify-between">
+                                                <div class="flex items-center space-x-2.5">
+                                                    <i class="fa-solid fa-briefcase text-emerald-400 text-lg"></i>
+                                                    <h3 class="font-bold text-slate-200">Application Tracker</h3>
+                                                </div>
+                                                <button
+                                                    onClick={() => setShowAppModal(true)}
+                                                    class="p-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-semibold transition"
+                                                >
+                                                    <i class="fa-solid fa-plus mr-1"></i>Track Job
+                                                </button>
+                                            </div>
+
+                                            <div class="space-y-4 max-h-[420px] overflow-y-auto pr-1">
+                                                {applications.length === 0 ? (
+                                                    <div class="text-center py-12 border border-dashed border-slate-800 rounded-xl">
+                                                        <p class="text-xs text-slate-500">No applications tracked yet.</p>
+                                                        <button
+                                                            onClick={() => setShowAppModal(true)}
+                                                            class="text-xs text-indigo-400 font-bold hover:underline mt-1.5"
+                                                        >
+                                                            Add your first application
+                                                        </button>
+                                                    </div>
+                                                ) : (
+                                                    applications.map((app) => (
+                                                        <div key={app.id} class="p-3.5 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl transition flex flex-col justify-between space-y-3">
+                                                            <div class="flex justify-between items-start">
+                                                                <div>
+                                                                    <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wide">{app.company}</h4>
+                                                                    <p class="text-sm font-extrabold text-slate-200 mt-0.5">{app.role}</p>
+                                                                </div>
+                                                                <span class={`px-2 py-0.5 rounded text-[9px] uppercase font-bold border ${app.status === 'Offer'
+                                                                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                                                                        : app.status === 'Interviewing'
+                                                                            ? 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
+                                                                            : app.status === 'Rejected'
+                                                                                ? 'bg-red-500/10 text-red-400 border-red-500/20'
+                                                                                : 'bg-slate-800 text-slate-300 border-slate-700'
+                                                                    }`}>
+                                                                    {app.status}
+                                                                </span>
+                                                            </div>
+
+                                                            <div class="flex items-center justify-between text-xs border-t border-slate-900/60 pt-2.5">
+                                                                <span class="text-slate-500 text-[10px]">
+                                                                    <i class="fa-regular fa-clock mr-1"></i>Deadline: {app.deadline || "None"}
+                                                                </span>
+
+                                                                <div class="flex items-center space-x-2">
+                                                                    <button
+                                                                        onClick={() => handleGenerateAppCoverLetter(app.id)}
+                                                                        title="Tailor Cover Letter"
+                                                                        class="p-1 text-purple-400 hover:text-purple-300 bg-purple-500/15 border border-purple-500/20 rounded hover:bg-purple-500/30 transition text-[10px]"
+                                                                    >
+                                                                        <i class="fa-solid fa-signature"></i> Letters
+                                                                    </button>
+                                                                    {app.link && (
+                                                                        <a
+                                                                            href={app.link}
+                                                                            target="_blank"
+                                                                            rel="noopener noreferrer"
+                                                                            class="p-1 text-slate-400 hover:text-indigo-400 bg-slate-900 border border-slate-800 rounded transition text-[10px]"
+                                                                        >
+                                                                            Link <i class="fa-solid fa-arrow-up-right-from-square ml-0.5"></i>
+                                                                        </a>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    ))
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {/* Mock Opportunities Feed */}
+                                        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
+                                            <div class="flex items-center justify-between">
+                                                <div class="flex items-center space-x-2.5">
+                                                    <i class="fa-solid fa-rss text-indigo-400 text-lg"></i>
+                                                    <h3 class="font-bold text-slate-200">Matching Opportunities</h3>
+                                                </div>
+                                                <span class="text-[10px] text-slate-500 uppercase tracking-widest font-bold">Consolidated</span>
+                                            </div>
+
+                                            <div class="space-y-4 max-h-[420px] overflow-y-auto pr-1">
+                                                {opportunities.map((opp) => (
+                                                    <div key={opp.id} class="p-3.5 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl transition flex flex-col justify-between space-y-2">
+                                                        <div class="flex justify-between items-start">
+                                                            <div>
+                                                                <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wide">{opp.company}</h4>
+                                                                <p class="text-sm font-extrabold text-slate-200 mt-0.5">{opp.role}</p>
+                                                            </div>
+                                                            <span class={`px-1.5 py-0.5 rounded text-[8px] font-extrabold tracking-wider border ${opp.platform === 'LinkedIn'
+                                                                    ? 'bg-blue-600/15 text-blue-400 border-blue-500/20'
+                                                                    : opp.platform === 'GitHub'
+                                                                        ? 'bg-slate-800 text-slate-300 border-slate-700'
+                                                                        : opp.platform === 'Coursera'
+                                                                            ? 'bg-indigo-600/15 text-indigo-400 border-indigo-500/20'
+                                                                            : 'bg-purple-600/15 text-purple-400 border-purple-500/20'
+                                                                }`}>
+                                                                {opp.platform}
+                                                            </span>
+                                                        </div>
+
+                                                        <p class="text-xs text-slate-400 leading-normal">
+                                                            {opp.description}
+                                                        </p>
+
+                                                        <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-900/60">
+                                                            <span class="text-[10px] text-slate-500">
+                                                                <i class="fa-regular fa-calendar-xmark mr-1"></i>By {opp.deadline}
+                                                            </span>
+                                                            <div class="flex space-x-2">
+                                                                <button
+                                                                    onClick={() => pinOpportunity(opp)}
+                                                                    disabled={applications.some(a => a.company === opp.company && a.role === opp.role)}
+                                                                    class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-transparent text-white text-[10px] font-bold rounded transition flex items-center space-x-1"
+                                                                >
+                                                                    <i class="fa-solid fa-thumbtack"></i>
+                                                                    <span>
+                                                                        {applications.some(a => a.company === opp.company && a.role === opp.role) ? 'Tracked' : 'Pin Job'}
+                                                                    </span>
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+
+                    {/* Footer */}
+                    <footer class="bg-slate-900 border-t border-slate-800 mt-12 py-6">
+                        <div class="max-w-7xl mx-auto px-4 text-center">
+                            <p class="text-xs text-slate-500 leading-normal">
+                                CareerCompass AI is optimized for resource efficiency. Monolithic FastAPI backends integrated with local database layers.
+                            </p>
+                        </div>
+                    </footer>
+
+                    {/* MODAL: Cover Letter View */}
+                    {showCoverLetterModal && (
+                        <div class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                            <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl relative">
+                                <div class="flex items-center justify-between mb-4 border-b border-slate-800 pb-3">
+                                    <div class="flex items-center space-x-2.5">
+                                        <i class="fa-solid fa-file-invoice-dollar text-purple-400 text-xl"></i>
+                                        <h3 class="font-extrabold text-slate-200 text-lg">Custom Cover Letter Template</h3>
+                                    </div>
+                                    <button
+                                        onClick={() => setShowCoverLetterModal(false)}
+                                        class="text-slate-400 hover:text-slate-200 transition"
+                                    >
+                                        <i class="fa-solid fa-xmark text-lg"></i>
+                                    </button>
+                                </div>
+
+                                <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 max-h-[380px] overflow-y-auto font-mono text-xs text-slate-300 leading-relaxed whitespace-pre-wrap select-all">
+                                    {coverLetter}
+                                </div>
+
+                                <div class="mt-5 flex items-center justify-end space-x-3">
+                                    <button
+                                        onClick={copyToClipboard}
+                                        class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition flex items-center space-x-1.5"
+                                    >
+                                        <i class={`fa-solid ${copied ? 'fa-check' : 'fa-copy'}`}></i>
+                                        <span>{copied ? 'Copied!' : 'Copy Letter'}</span>
+                                    </button>
+                                    <button
+                                        onClick={() => setShowCoverLetterModal(false)}
+                                        class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-lg text-xs font-bold transition"
+                                    >
+                                        Close
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* MODAL: Manual Add Application */}
+                    {showAppModal && (
+                        <div class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                            <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
+                                <div class="flex items-center justify-between mb-5">
+                                    <h3 class="font-extrabold text-slate-200 text-lg">Track New Opportunity</h3>
+                                    <button
+                                        onClick={() => setShowAppModal(false)}
+                                        class="text-slate-400 hover:text-slate-200 transition"
+                                    >
+                                        <i class="fa-solid fa-xmark text-lg"></i>
+                                    </button>
+                                </div>
+
+                                <form onSubmit={handleAddApplication} class="space-y-4">
+                                    <div class="space-y-1">
+                                        <label class="block text-[10px] uppercase font-bold text-slate-500 tracking-wider">Company Name</label>
+                                        <input
+                                            type="text"
+                                            required
+                                            value={newApp.company}
+                                            onChange={(e) => setNewApp({ ...newApp, company: e.target.value })}
+                                            placeholder="e.g. Google"
+                                            class="w-full bg-slate-950 border border-slate-800 focus:border-indigo-500 text-slate-200 text-xs rounded-xl p-3 focus:outline-none focus:ring-1 focus:ring-indigo-500 transition"
+                                        />
+                                    </div>
+
+                                    <div class="space-y-1">
+                                        <label class="block text-[10px] uppercase font-bold text-slate-500 tracking-wider">Job Role</label>
+                                        <input
+                                            type="text"
+                                            required
+                                            value={newApp.role}
+                                            onChange={(e) => setNewApp({ ...newApp, role: e.target.value })}
+                                            placeholder="e.g. Software Engineer Intern"
+                                            class="w-full bg-slate-950 border border-slate-800 focus:border-indigo-500 text-slate-200 text-xs rounded-xl p-3 focus:outline-none focus:ring-1 focus:ring-indigo-500 transition"
+                                        />
+                                    </div>
+
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <div class="space-y-1">
+                                            <label class="block text-[10px] uppercase font-bold text-slate-500 tracking-wider">Status</label>
+                                            <select
+                                                value={newApp.status}
+                                                onChange={(e) => setNewApp({ ...newApp, status: e.target.value })}
+                                                class="w-full bg-slate-950 border border-slate-800 text-slate-200 text-xs rounded-xl p-3 focus:outline-none focus:ring-1 focus:ring-indigo-500 transition"
+                                            >
+                                                <option value="Applied">Applied</option>
+                                                <option value="Interviewing">Interviewing</option>
+                                                <option value="Offer">Offer</option>
+                                                <option value="Rejected">Rejected</option>
+                                            </select>
+                                        </div>
+
+                                        <div class="space-y-1">
+                                            <label class="block text-[10px] uppercase font-bold text-slate-500 tracking-wider">Deadline</label>
+                                            <input
+                                                type="date"
+                                                value={newApp.deadline}
+                                                onChange={(e) => setNewApp({ ...newApp, deadline: e.target.value })}
+                                                class="w-full bg-slate-950 border border-slate-800 text-slate-200 text-xs rounded-xl p-3 focus:outline-none focus:ring-1 focus:ring-indigo-500 transition"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div class="space-y-1">
+                                        <label class="block text-[10px] uppercase font-bold text-slate-500 tracking-wider">Job Post Link (Optional)</label>
+                                        <input
+                                            type="url"
+                                            value={newApp.link}
+                                            onChange={(e) => setNewApp({ ...newApp, link: e.target.value })}
+                                            placeholder="https://..."
+                                            class="w-full bg-slate-950 border border-slate-800 focus:border-indigo-500 text-slate-200 text-xs rounded-xl p-3 focus:outline-none focus:ring-1 focus:ring-indigo-500 transition"
+                                        />
+                                    </div>
+
+                                    <div class="pt-4 flex items-center justify-end space-x-3">
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowAppModal(false)}
+                                            class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-lg text-xs font-bold transition"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition"
+                                        >
+                                            Track
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        // Render React Application
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+
+</html>
